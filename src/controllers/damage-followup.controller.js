@@ -1,0 +1,1 @@
+const service=require('../services/damage-followup.service');const wrap=fn=>async(req,res,next)=>{try{res.json({success:true,message:'OK',data:await fn(req)})}catch(e){next(e)}};module.exports={get:wrap(req=>service.get(req.params.id,req.user)),update:wrap(req=>service.update(req.params.id,req.body,req.user))};

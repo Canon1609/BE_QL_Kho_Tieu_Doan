@@ -13,6 +13,7 @@ const borrow = require('./borrow.model')(sequelize, DataTypes, { ...master, ...s
 const damageLoss = require('./damage-loss.model')(sequelize, DataTypes, { ...master, ...borrow, Unit, User, Location });
 const damageRepair = require('./damage-repair.model')(sequelize, DataTypes, { ...damageLoss, ...master, ...stock, User });
 const lossFollowup = require('./loss-followup.model')(sequelize, DataTypes, { ...damageLoss, ...master, ...stock, Unit, User, Location });
+const damageFollowup = require('./damage-followup.model')(sequelize, DataTypes, { ...damageLoss, User });
 
 Role.hasMany(User, { foreignKey: "role_id", as: "users", onDelete: "RESTRICT" });
 User.belongsTo(Role, { foreignKey: "role_id", as: "role", onDelete: "RESTRICT" });
@@ -21,4 +22,4 @@ User.belongsTo(Unit, { foreignKey: "unit_id", as: "unit", onDelete: "RESTRICT" }
 Unit.belongsTo(Unit, { foreignKey: "parent_id", as: "parent", onDelete: "RESTRICT" });
 Unit.hasMany(Unit, { foreignKey: "parent_id", as: "children", onDelete: "RESTRICT" });
 
-module.exports = { sequelize, Role, Unit, User, Location, ...master, ...stock, ...transfers, ...borrow, ...damageLoss, ...damageRepair, ...lossFollowup };
+module.exports = { sequelize, Role, Unit, User, Location, ...master, ...stock, ...transfers, ...borrow, ...damageLoss, ...damageRepair, ...lossFollowup, ...damageFollowup };
