@@ -18,5 +18,5 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with: { context: ., load: true, tags: d5-be:ci }
-      - uses: aquasecurity/trivy-action@0.30.0
+      - uses: aquasecurity/trivy-action@v0.30.0
         with: { image-ref: d5-be:ci, severity: HIGH,CRITICAL, exit-code: '1', ignore-unfixed: 'true', vuln-type: os, scanners: vuln }
