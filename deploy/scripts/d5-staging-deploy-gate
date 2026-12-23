@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ $EUID -eq 0 ]] || exit 1
+[[ $# -eq 2 && $1 =~ ^(fe|be)$ ]] || { echo 'usage: d5-staging-deploy-gate fe|be ghcr.io/canon1609/<approved-image>@sha256:<digest>' >&2; exit 2; }
+component=$1; ref=$2
+case $component in
+ fe) repo=ghcr.io/canon1609/fe_ql_kho_tieu_doan; service=frontend; key=FE_IMAGE ;;
+ be) repo=ghcr.io/canon1609/be_ql_kho_tieu_doan; service=backend; key=BE_IMAGE ;;
+esac
+[[ $ref == "$repo"@sha256:* ]] || { echo 'unapproved repository' >&2; exit 2; }
+digest=${ref#*@sha256:}; [[ $digest =~ ^[a-f0-9]{64}$ ]] || { echo 'invalid immutable digest' >&2; exit 2; }
+root=/opt/d5-barracks-staging
+exec 9>/run/lock/d5-staging-deploy.lock; flock -n 9 || exit 3
+cd "$root"
+[[ -f compose.yaml && -f .env ]] || exit 4
+old=$(docker inspect -f '{{.Config.Image}}' "d5-barracks-staging-${service}-1")
+BE_IMAGE="$([[ $component == be ]] && printf %s "$ref" || grep -m1 '^BE_IMAGE=' .env | cut -d= -f2-)" FE_IMAGE="$([[ $component == fe ]] && printf %s "$ref" || grep -m1 '^FE_IMAGE=' .env | cut -d= -f2-)" docker compose --env-file .env -f compose.yaml pull "$service"
+tmp=$(mktemp "$root/.env.deploy.XXXXXX"); trap 'rm -f "$tmp"' EXIT
+awk -v key="$key" -v val="$ref" 'BEGIN{done=0} index($0,key"=")==1 {print key"="val;done=1;next} {print} END{if(!done)print key"="val}' .env > "$tmp"
+chown root:root "$tmp"; chmod 600 "$tmp"; mv -f "$tmp" .env; trap - EXIT
+if docker compose --env-file .env -f compose.yaml config --quiet && docker compose --env-file .env -f compose.yaml up -d --no-deps "$service"; then
+ for i in {1..30}; do
+  if [[ $component == fe ]] && curl -fsS http://127.0.0.1:18081/ >/dev/null; then exit 0; fi
+  if [[ $component == be ]] && docker exec "d5-barracks-staging-backend-1" node -e "fetch('http://127.0.0.1:5000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then exit 0; fi
+  sleep 2
+ done
+fi
+echo 'staging deploy failed; restoring previous image reference' >&2
+BE_IMAGE="$([[ $component == be ]] && printf %s "$old" || grep -m1 '^BE_IMAGE=' .env | cut -d= -f2-)" FE_IMAGE="$([[ $component == fe ]] && printf %s "$old" || grep -m1 '^FE_IMAGE=' .env | cut -d= -f2-)" docker compose --env-file .env -f compose.yaml up -d --no-deps "$service" || true
+exit 1

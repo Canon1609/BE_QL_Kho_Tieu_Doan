@@ -1,10 +1,11 @@
 const { Op, UniqueConstraintError, ForeignKeyConstraintError } = require('sequelize');
-const { MaterialCategory, UnitOfMeasure, Material } = require('../models');
+const { MaterialCategory, UnitOfMeasure, Material, MaterialSource, ConditionLevel } = require('../models');
 
-const types = { categories: MaterialCategory, units: UnitOfMeasure, materials: Material };
+const types = { categories: MaterialCategory, units: UnitOfMeasure, materials: Material, sources: MaterialSource, conditions: ConditionLevel };
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
-const includes = [{ model: MaterialCategory, as: 'category', attributes: ['id', 'code', 'name'] }, { model: UnitOfMeasure, as: 'unit', attributes: ['id', 'code', 'name'] }];
 const modelFor = kind => types[kind];
+async function assertUnique(kind,data,id){const alternatives=[];if(data.code!==undefined)alternatives.push({code:data.code});if(data.name!==undefined)alternatives.push({name:data.name});if(!alternatives.length)return;const match=await modelFor(kind).findOne({where:{[Op.or]:alternatives}});if(match&&String(match.id)!==String(id??''))fail(409,'Mã hoặc tên danh mục đã tồn tại');}
+const includes = [{ model: MaterialCategory, as: 'category', attributes: ['id', 'code', 'name'] }, { model: UnitOfMeasure, as: 'unit', attributes: ['id', 'code', 'name'] }];
 const publicRow = row => {
   const value = row.toJSON();
   for (const key of ['id', 'category_id', 'unit_id']) if (value[key] != null) value[key] = String(value[key]);
@@ -41,6 +42,8 @@ async function safeWrite(operation) {
 }
 async function create(kind, data) {
   if (kind === 'materials') await validateReferences(data);
+  if (kind === 'conditions' && !data.scope) fail(400, 'Phạm vi tình trạng bắt buộc');
+  await assertUnique(kind,data);
   return safeWrite(async () => {
     const row = await modelFor(kind).create(data);
     return get(kind, row.id);
@@ -59,6 +62,7 @@ async function update(kind, id, data) {
       if (!unit?.is_active) fail(400, 'Đơn vị tính không hợp lệ/đã tắt');
     }
   }
+  if(data.code!==undefined||data.name!==undefined)await assertUnique(kind,{code:data.code??row.code,name:data.name??row.name},id);
   return safeWrite(async () => { await row.update(data); return get(kind, id); });
 }
 async function remove(kind, id) {

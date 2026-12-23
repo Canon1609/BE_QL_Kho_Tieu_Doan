@@ -8,7 +8,7 @@ const globalApi = rateLimit({windowMs:config.globalWindowMs,limit:config.globalL
 const authenticatedApi=options('authenticated-api',config.userLimit,config.userWindowMs,req=>`user:${String(req.user.id)}`);
 const loginTotal=options('login-total',config.loginTotalLimit,config.loginWindowMs,req=>`login-ip:${ipKeyGenerator(req.ip)}`);
 const accountKey=req=>crypto.createHash('sha256').update(String(req.body?.username||'').trim().toLowerCase()).digest('hex');
-const failedOnly=(name,limit,keyGenerator)=>options(name,limit,config.loginWindowMs,req=>`${keyGenerator(req)}:${req.res?.locals?.loginSucceeded?'success':'failure'}`);
+const failedOnly=(name,limit,keyGenerator)=>rateLimit({windowMs:config.loginWindowMs,limit,keyGenerator,skipSuccessfulRequests:true,standardHeaders:'draft-8',legacyHeaders:false,handler(req,res){const seconds=Math.max(1,Math.ceil((req.rateLimit?.resetTime?.getTime?.()-Date.now())/1000)||Math.ceil(config.loginWindowMs/1000));res.set('Retry-After',String(seconds)).status(429).json({success:false,code:'RATE_LIMITED',limiter:name,retryAfter:seconds,message:'Bạn thao tác quá nhanh. Vui lòng thử lại sau.'})},passOnStoreError:false});
 const loginFailureCombined=failedOnly('login-failure-ip-account',config.loginFailureLimit,req=>`login-fail:${ipKeyGenerator(req.ip)}:${accountKey(req)}`);
 const loginFailureAccount=failedOnly('login-failure-account',config.loginFailureAccountLimit,req=>`account-fail:${accountKey(req)}`);
 const loginFailureIp=failedOnly('login-failure-ip',config.loginFailureAccountIpLimit,req=>`login-ip-fail:${ipKeyGenerator(req.ip)}`);

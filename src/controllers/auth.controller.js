@@ -9,7 +9,6 @@ async function login(req, res, next) {
     }
     const data = await auth.login(username.trim(), password);
     if (!data) return res.status(401).json({ success: false, message: 'Invalid credentials', data: null });
-    res.locals.loginSucceeded = true;
     return res.json({ success: true, message: 'Login successful', data });
   } catch (error) { return next(error); }
 }

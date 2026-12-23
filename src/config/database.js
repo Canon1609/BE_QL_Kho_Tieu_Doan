@@ -4,7 +4,7 @@ const { Sequelize } = require('sequelize');
 function getDatabaseConfig(env = process.env) {
   const common = { dialect: 'mysql', logging: false, define: { underscored: true, timestamps: true, createdAt: 'created_at', updatedAt: 'updated_at' } };
   if (env.ALLOW_TEST_DB_WRITE === 'true') return { ...getApprovedTestConfig(env), define: common.define };
-  return { ...common, host: env.DB_HOST, port: Number(env.DB_PORT || 3306), database: env.DB_NAME, username: env.DB_USER, password: env.DB_PASSWORD || '' };
+  return { ...common, host: env.DB_HOST, port: Number(env.DB_PORT || 3306), database: env.DB_NAME, username: env.DB_USER, password: env.DB_PASSWORD || '', dialectOptions: env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true' ? { allowPublicKeyRetrieval: true } : undefined };
 }
 
 function getApprovedTestConfig(env = process.env) {
