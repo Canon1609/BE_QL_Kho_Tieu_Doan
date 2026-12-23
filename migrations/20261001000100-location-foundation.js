@@ -29,7 +29,7 @@ module.exports = {
     const db = q.sequelize;
     const [units] = await db.query('SELECT id, code, parent_id, type FROM units WHERE code IN (:codes)', { replacements: { codes: mapping.map(m => m[0]) } });
     const root = units.find(u => u.code === 'BATTALION_5');
-    if (!root || root.type !== 'BATTALION') throw new Error('Root unit missing; manual review required');
+    if (!root || root.type !== 'BATTALION') throw new Error('Root unit missing; run the mandatory bootstrap seed before migrations');
     const [existingRoot] = await db.query("SELECT * FROM locations WHERE code = 'LOC_BATTALION_5_ROOT'");
     if (!existingRoot.length) await db.query("INSERT INTO locations (code, name, type, owner_unit_id, is_stock_holding, is_active, created_at, updated_at) VALUES ('LOC_BATTALION_5_ROOT', 'Tiểu đoàn 5', 'GROUP', :owner, 0, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", { replacements: { owner: root.id } });
     else if (String(existingRoot[0].owner_unit_id) !== String(root.id) || existingRoot[0].type !== 'GROUP' || existingRoot[0].is_stock_holding || existingRoot[0].parent_location_id != null) throw new Error('Root location conflict');
