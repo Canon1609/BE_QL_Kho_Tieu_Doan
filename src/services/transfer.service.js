@@ -196,13 +196,33 @@ async function assetLocations(unitId, user) {
   if (!await canAccessUnit(user, unitId)) fail(403, 'Forbidden');
   const unit = await Unit.findByPk(unitId);
   if (!unit || !unit.is_active) fail(403, 'Forbidden');
-  if (user.role.code === 'COMPANY_ADMIN') {
-    const rows = await Ledger.findAll({ where: { unit_id: unitId, location_id: { [Op.ne]: null } }, attributes: ['location_id'], group: ['location_id'], raw: true });
-    return Location.findAll({ where: { id: rows.map(r => r.location_id), is_active: true }, attributes: ['id', 'name', 'code', 'parent_location_id'], order: [['name', 'ASC']] });
+  const locations = await Location.findAll({ where: { is_active: true }, attributes: ['id', 'name', 'code', 'parent_location_id', 'owner_unit_id', 'is_stock_holding'], order: [['name', 'ASC']] });
+  const byId = new Map(locations.map(l => [String(l.id), l]));
+  const visible = new Set();
+  for (const loc of locations) {
+    let node = loc, belongs = String(loc.owner_unit_id) === String(unitId), seen = new Set();
+    while (!belongs && node?.parent_location_id && !seen.has(String(node.parent_location_id))) {
+      seen.add(String(node.parent_location_id));
+      node = byId.get(String(node.parent_location_id));
+      belongs = String(node?.owner_unit_id) === String(unitId);
+    }
+    if (belongs) {
+      let current = loc;
+      while (current && !visible.has(String(current.id))) {
+        visible.add(String(current.id));
+        current = current.parent_location_id ? byId.get(String(current.parent_location_id)) : null;
+      }
+    }
   }
-  const roots = await Location.findAll({ where: { parent_location_id: null, is_active: true }, attributes: ['id'], raw: true });
-  const ids = [...new Set((await Promise.all(roots.map(r => descendantIds(r.id)))).flat())];
-  return Location.findAll({ where: { id: ids, is_active: true }, attributes: ['id', 'name', 'code', 'parent_location_id'], order: [['name', 'ASC']] });
+  const ledgerPlaces = await Ledger.findAll({ where: { unit_id: unitId, location_id: { [Op.ne]: null } }, attributes: ['location_id'], group: ['location_id'], raw: true });
+  for (const row of ledgerPlaces) {
+    let current = byId.get(String(row.location_id));
+    while (current && !visible.has(String(current.id))) {
+      visible.add(String(current.id));
+      current = current.parent_location_id ? byId.get(String(current.parent_location_id)) : null;
+    }
+  }
+  return locations.filter(l => visible.has(String(l.id))).map(l => ({ id: l.id, name: l.name, code: l.code, parent_location_id: l.parent_location_id }));
 }
 async function assets(unitId, user, q) {
   if (!await canAccessUnit(user, unitId)) fail(403, 'Forbidden');

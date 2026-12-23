@@ -1,0 +1,50 @@
+name: d5-barracks
+services:
+  db:
+    image: ${MYSQL_IMAGE:-mysql:8.0.42}
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:?Set DB_NAME}
+      MYSQL_USER: ${DB_USER:?Set DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD}
+    volumes:
+      - type: volume
+        source: production_mysql_data
+        target: /var/lib/mysql
+        volume: { nocopy: true }
+    networks: [internal]
+    # This service is excluded from ordinary deploy commands. Never publish 3306.
+    restart: unless-stopped
+  backend:
+    image: ${BE_IMAGE:?Set immutable BE_IMAGE}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 5000
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:?Set DB_NAME}
+      DB_USER: ${DB_USER:?Set DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1d}
+      TRUST_PROXY: ${TRUST_PROXY:-loopback}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS}
+    depends_on: [db]
+    expose: ["5000"]
+    networks: [internal]
+    restart: unless-stopped
+  frontend:
+    image: ${FE_IMAGE:?Set immutable FE_IMAGE}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [backend]
+    networks: [internal]
+    restart: unless-stopped
+networks:
+  internal:
+    name: d5-barracks_internal
+    internal: true
+volumes:
+  production_mysql_data:
+    external: true
+    name: d5-barracks-mysql-data

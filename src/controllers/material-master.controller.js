@@ -4,20 +4,23 @@ const bad = (res, message = 'Dữ liệu danh mục không hợp lệ') => res.s
 const validId = id => /^[1-9]\d{0,19}$/.test(String(id)) && BigInt(id) <= 18446744073709551615n;
 const text = (value, max) => typeof value === 'string' && !!value.trim() && value.trim().length <= max;
 const code = value => text(value, 64) && /^[A-Z0-9][A-Z0-9_-]*$/.test(value);
-const kinds = ['categories', 'units', 'materials'];
+const kinds = ['categories', 'units', 'materials', 'sources', 'conditions'];
 const kindOf = req => kinds.includes(req.params.kind) ? req.params.kind : null;
 function validate(req, statusOnly = false) {
   const kind = kindOf(req), body = req.body;
   if (!kind || !body || typeof body !== 'object' || Array.isArray(body)) return null;
-  const keys = statusOnly ? ['is_active'] : ['code', 'name', 'description', 'is_active', ...(kind === 'materials' ? ['category_id', 'unit_id'] : [])];
+  const keys = statusOnly ? ['is_active'] : ['code', 'name', 'description', 'is_active', ...(kind === 'materials' ? ['category_id', 'unit_id'] : []), ...(kind === 'conditions' ? ['scope'] : [])];
   if (!Object.keys(body).length || Object.keys(body).some(key => !keys.includes(key))) return null;
   if (statusOnly) return typeof body.is_active === 'boolean' ? body : null;
   if ('code' in body && !code(body.code)) return null;
   if ('name' in body && !text(body.name, 150)) return null;
   if ('description' in body && body.description !== null && (typeof body.description !== 'string' || body.description.length > 5000)) return null;
   if ('is_active' in body && typeof body.is_active !== 'boolean') return null;
+  if (kind === 'conditions' && 'scope' in body && !['GENERAL','H','BCD','QUAN_TRANG'].includes(body.scope)) return null;
   if (kind === 'materials' && ['category_id', 'unit_id'].some(key => key in body && !validId(body[key]))) return null;
-  if (req.method === 'POST' && (!('code' in body) || !('name' in body) || (kind === 'materials' && (!('category_id' in body) || !('unit_id' in body))))) return null;
+  if (req.method === 'POST' && (!['code','name'].every(key => key in body) || (kind === 'materials' && (!('category_id' in body) || !('unit_id' in body))))) return null;
+  if (req.method === 'POST' && kind === 'conditions' && !('scope' in body)) return null;
+  if ((kind === 'sources' || kind === 'conditions') && req.method === 'POST' && Object.keys(body).some(key => !['code','name','description','scope'].includes(key))) return null;
   return { ...body, ...(body.name ? { name: body.name.trim() } : {}) };
 }
 const queryValid = q => Object.keys(q).every(key => ['search', 'is_active', 'category_id', 'page', 'limit'].includes(key)) &&

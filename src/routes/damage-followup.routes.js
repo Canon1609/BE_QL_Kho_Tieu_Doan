@@ -1,0 +1,1 @@
+const router=require('express').Router();const auth=require('../middlewares/authenticate');const roles=require('../middlewares/authorizeRoles');const c=require('../controllers/damage-followup.controller');router.use(auth,roles('BATTALION_ADMIN','COMPANY_ADMIN'));router.get('/:id',c.get);router.patch('/:id',c.update);module.exports=router;

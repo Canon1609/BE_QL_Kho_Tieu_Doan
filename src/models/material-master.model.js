@@ -8,10 +8,13 @@ module.exports = (sequelize, DataTypes) => {
   };
   const MaterialCategory = sequelize.define('MaterialCategory', fields, { tableName: 'material_categories' });
   const UnitOfMeasure = sequelize.define('UnitOfMeasure', fields, { tableName: 'units_of_measure' });
-  const MaterialSource = sequelize.define('MaterialSource', fields, { tableName: 'material_sources' });
+  const MaterialSource = sequelize.define('MaterialSource', {
+    ...fields, name: { type: DataTypes.STRING(150), allowNull: false, unique: 'material_sources_name_uq' },
+  }, { tableName: 'material_sources', indexes: [{ unique: true, fields: ['name'], name: 'material_sources_name_uq' }] });
   const ConditionLevel = sequelize.define('ConditionLevel', {
-    ...fields, scope: { type: DataTypes.STRING(64), allowNull: false, defaultValue: 'GENERAL' },
-  }, { tableName: 'condition_levels' });
+    ...fields, name: { type: DataTypes.STRING(150), allowNull: false, unique: 'condition_levels_name_uq' },
+    scope: { type: DataTypes.STRING(64), allowNull: false, defaultValue: 'GENERAL' },
+  }, { tableName: 'condition_levels', indexes: [{ unique: true, fields: ['name'], name: 'condition_levels_name_uq' }] });
   const Material = sequelize.define('Material', {
     ...fields,
     category_id: { type: DataTypes.BIGINT.UNSIGNED, allowNull: false },

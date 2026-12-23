@@ -1,0 +1,55 @@
+name: d5-barracks-staging
+services:
+  db:
+    image: mysql:8.0.42
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:?}
+      MYSQL_USER: ${DB_USER:?}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
+    volumes: [staging_mysql:/var/lib/mysql]
+    networks: [staging]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+  backend:
+    image: ${BE_IMAGE:-d5-barracks-staging-backend:local}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 5000
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:?}
+      DB_USER: ${DB_USER:?}
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+      JWT_SECRET: ${JWT_SECRET:?}
+      JWT_EXPIRES_IN: 1h
+      TRUST_PROXY: loopback
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      CORS_ORIGINS: http://127.0.0.1:18081,https://quanlydoanhtraid5.duckdns.org
+      RATE_LOGIN_WINDOW_MS: 300000
+      RATE_LOGIN_FAILURE_LIMIT: 10
+      RATE_LOGIN_ACCOUNT_LIMIT: 10
+      RATE_LOGIN_FAILURE_ACCOUNT_IP_LIMIT: 10
+      RATE_LOGIN_TOTAL_LIMIT: 60
+    depends_on: {db: {condition: service_healthy}}
+    networks: [staging]
+    restart: unless-stopped
+  frontend:
+    image: ${FE_IMAGE:-d5-barracks-staging-frontend:local}
+    ports: ["127.0.0.1:18081:8080"]
+    depends_on: [backend]
+    networks: [staging]
+    restart: unless-stopped
+networks:
+  staging:
+    name: d5-barracks-staging-network
+    internal: true
+volumes:
+  staging_mysql:
+    name: d5-barracks-staging-mysql-data

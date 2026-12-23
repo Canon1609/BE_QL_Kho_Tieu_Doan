@@ -1,0 +1,3 @@
+'use strict';
+const assert=require('node:assert/strict');const {Sequelize}=require('sequelize');const {getDatabaseConfig}=require('../src/config/database');
+(async()=>{assert.equal(process.env.NODE_ENV,'test');if(process.env.ALLOW_TEST_DB_WRITE!=='true')throw Error('isolated test DB opt-in required');const sequelize=new Sequelize(getDatabaseConfig());try{await sequelize.authenticate();const [r]=await sequelize.query('SELECT DATABASE() db');assert.equal(r[0].db,process.env.TEST_DB_NAME);console.log('isolated DB identity PASS');}finally{await sequelize.close();}})().catch(e=>{console.error(e.message);process.exitCode=1});

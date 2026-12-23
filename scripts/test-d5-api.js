@@ -1,0 +1,17 @@
+'use strict';
+const http=require('node:http');
+require('dotenv').config({path:require('node:path').join(__dirname,'../.env')});
+const password=process.env.INITIAL_ADMIN_PASSWORD;let token='';
+const req=(method,path,body,t=token,origin)=>new Promise((resolve,reject)=>{const data=body?JSON.stringify(body):'';const r=http.request({host:'127.0.0.1',port:18080,method,path,headers:{...(data?{'content-type':'application/json','content-length':Buffer.byteLength(data)}:{}),...(t?{authorization:'Bearer '+t}:{}),...(origin?{origin}:{})}},s=>{let text='';s.on('data',d=>text+=d);s.on('end',()=>resolve({status:s.statusCode,headers:s.headers,body:text}))});r.on('error',reject);r.end(data)});
+(async()=>{const login=await req('POST','/api/v1/auth/login',{username:'admin',password},null);if(login.status!==200)throw Error(`admin login failed: HTTP ${login.status} ${login.body}`);const loginData=JSON.parse(login.body).data;token=loginData.token;if(!token)throw Error('login response had no token');let pass=0,fail=0;const test=(n,ok)=>{console.log((ok?'PASS ':'FAIL ')+n);ok?pass++:fail++};
+let x=await req('GET','/api/v1/users',null,null);test('anonymous protected users denied',x.status===401);
+x=await req('GET','/api/v1/auth/me');test('valid JWT current user',x.status===200);
+x=await req('GET','/api/v1/auth/me',null,'invalid');test('invalid JWT denied',x.status===401);
+x=await req('GET','/api/v1/catalog/categories?limit=10&page=1');test('authorized catalog list',x.status===200);
+x=await req('GET','/api/v1/catalog/unknown');test('invalid catalog kind rejected',x.status===400);
+x=await req('OPTIONS','/api/v1/auth/login',null,null,'http://evil.invalid');test('evil preflight no ACAO',!x.headers['access-control-allow-origin']);
+x=await req('OPTIONS','/api/v1/auth/login',null,null,'http://127.0.0.1:18080');test('local preflight accepted origin',x.headers['access-control-allow-origin']==='http://127.0.0.1:18080');
+x=await req('GET','/api/v1/auth/me',null,token,'http://evil.invalid');test('evil origin no CORS grant',!x.headers['access-control-allow-origin']);
+for(let i=0;i<25;i++)x=await req('POST','/api/v1/auth/login',{username:'admin',password:'wrong'} ,null,'http://127.0.0.1:18080');test('login throttling reaches 429',x.status===429);
+console.log(`SUMMARY ${pass} PASS ${fail} FAIL`);if(fail)process.exitCode=1;
+})().catch(e=>{console.error(e.message);process.exitCode=1});
