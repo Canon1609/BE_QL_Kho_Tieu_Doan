@@ -1,0 +1,5 @@
+# Production preparation (not activated)
+
+Use an independent root-owned directory `/opt/d5-barracks/deploy`, Compose project `d5-barracks`, and only the existing external volume `d5-barracks-mysql-data`. Never run `down -v`, volume prune, or a DB service update from app deploy. Before first production initialization, explicitly verify the named volume is absent/present as expected; stop rather than create a replacement when expected data exists. Production secrets must be generated separately and stored in root-only `.env` (0600). Do not copy staging/local data.
+
+The prod Compose file currently pins an external volume and isolates DB/backend from published host ports. Initial DB provisioning, schema migrations, baseline data and admin credentials require a separate explicitly approved production activation and backup plan. Do not set a production deploy enable variable until CI image publishing, staging pull/deploy/rollback, production restore rehearsal, TLS/domain cutover and user confirmation are complete.
