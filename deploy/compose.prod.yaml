@@ -34,7 +34,8 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     depends_on: [db]
     expose: ["5000"]
-    networks: [internal]
+    # Keep MySQL isolated while giving backend outbound access to OAuth providers.
+    networks: [internal, outbound]
     restart: unless-stopped
   frontend:
     image: ${FE_IMAGE:?Set immutable FE_IMAGE}
@@ -47,6 +48,9 @@ networks:
   internal:
     name: d5-barracks_internal
     internal: true
+  outbound:
+    name: d5-barracks_outbound
+    driver: bridge
 volumes:
   production_mysql_data:
     external: true
