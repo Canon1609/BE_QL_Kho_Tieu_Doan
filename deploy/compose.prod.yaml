@@ -38,7 +38,8 @@ services:
     restart: unless-stopped
   frontend:
     image: ${FE_IMAGE:?Set immutable FE_IMAGE}
-    ports: ["127.0.0.1:8080:8080"]
+    # Stable loopback target for host Nginx; never expose the frontend publicly.
+    ports: ["127.0.0.1:18082:8080"]
     depends_on: [backend]
     networks: [internal]
     restart: unless-stopped

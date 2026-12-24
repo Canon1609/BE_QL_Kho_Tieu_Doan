@@ -1,24 +1,58 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 [[ $EUID -eq 0 && $# -eq 2 && $1 =~ ^(fe|be)$ ]] || exit 2
-[[ $SUDO_USER == d5deploy || $SUDO_USER == root ]] || exit 2
-component=$1; ref=$2
-case $component in fe) repo=ghcr.io/canon1609/fe_ql_kho_tieu_doan; svc=frontend; key=FE_IMAGE;; be) repo=ghcr.io/canon1609/be_ql_kho_tieu_doan; svc=backend; key=BE_IMAGE;; esac
-[[ $ref == "$repo"@sha256:* ]] || exit 2; [[ ${ref#*@sha256:} =~ ^[a-f0-9]{64}$ ]] || exit 2
-root=/opt/d5-barracks/deploy; [[ -d $root && -f $root/compose.prod.yaml && -f $root/.env ]] || { echo 'production not provisioned'; exit 4; }
-[[ $(docker volume inspect -f '{{.Name}}' d5-barracks-mysql-data 2>/dev/null || true) == d5-barracks-mysql-data ]] || { echo 'required production volume absent'; exit 5; }
-exec 9>/run/lock/d5-barracks-production-deploy.lock; flock -n 9 || exit 6
+[[ ${SUDO_USER:-root} == d5deploy || ${SUDO_USER:-root} == root ]] || exit 2
+component=$1 ref=$2
+case $component in
+  fe) repo=ghcr.io/canon1609/fe_ql_kho_tieu_doan; svc=frontend; key=FE_IMAGE ;;
+  be) repo=ghcr.io/canon1609/be_ql_kho_tieu_doan; svc=backend; key=BE_IMAGE ;;
+esac
+[[ $ref == "$repo"@sha256:* && ${ref#*@sha256:} =~ ^[a-f0-9]{64}$ ]] || exit 2
+root=/opt/d5-barracks/deploy
+[[ -f $root/compose.prod.yaml && -f $root/.env ]] || { echo 'production not provisioned' >&2; exit 4; }
+[[ $(docker volume inspect -f '{{.Name}}' d5-barracks-mysql-data 2>/dev/null || true) == d5-barracks-mysql-data ]] || { echo 'required production volume absent' >&2; exit 5; }
+exec 9>/run/lock/d5-barracks-production-deploy.lock
+flock -n 9 || exit 6
 export COMPOSE_PROJECT_NAME=d5-barracks
 cd "$root"
-[[ $(docker compose --env-file .env -f compose.prod.yaml ps -q db | wc -l) == 1 ]] || { echo 'production DB service absent'; exit 7; }
-old=$(docker inspect -f '{{.Config.Image}}' "d5-barracks-${svc}-1")
-[[ $component == fe ]] && fe=$ref || be=$ref
-fe=${fe:-$(grep -m1 '^FE_IMAGE=' .env|cut -d= -f2-)}; be=${be:-$(grep -m1 '^BE_IMAGE=' .env|cut -d= -f2-)}
-BE_IMAGE=$be FE_IMAGE=$fe docker compose --env-file .env -f compose.prod.yaml pull "$svc"
-tmp=$(mktemp "$root/.env.deploy.XXXXXX"); trap 'rm -f "$tmp"' EXIT
-awk -v k="$key" -v v="$ref" 'BEGIN{d=0} index($0,k"=")==1{print k"="v;d=1;next}{print}END{if(!d)print k"="v}' .env >"$tmp"; chown root:root "$tmp"; chmod 600 "$tmp"; mv -f "$tmp" .env; trap - EXIT
-healthy(){ if [[ $component == fe ]];then curl -fsS http://127.0.0.1:8080/ >/dev/null;else docker exec d5-barracks-backend-1 node -e "fetch('http://127.0.0.1:5000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))";fi; }
-if docker compose --env-file .env -f compose.prod.yaml config --quiet && docker compose --env-file .env -f compose.prod.yaml up -d --no-deps "$svc"; then for _ in {1..30};do healthy && exit 0;sleep 2;done;fi
-echo 'production deploy failed; reverting application only; database is unchanged' >&2
-fe=$(grep -m1 '^FE_IMAGE=' .env|cut -d= -f2-);be=$(grep -m1 '^BE_IMAGE=' .env|cut -d= -f2-);[[ $component == fe ]]&&fe=$old||be=$old
-BE_IMAGE=$be FE_IMAGE=$fe docker compose --env-file .env -f compose.prod.yaml up -d --no-deps "$svc" || true; exit 1
+db_before=$(docker inspect -f '{{.Id}} {{.Image}} {{range .Mounts}}{{.Name}}:{{.Destination}} {{end}}' d5-barracks-db-1)
+[[ -n $db_before && $db_before == *d5-barracks-mysql-data:/var/lib/mysql* ]] || { echo 'database identity/volume mismatch' >&2; exit 7; }
+old_image=$(docker inspect -f '{{.Config.Image}}' "d5-barracks-${svc}-1")
+old_env=$(mktemp /run/d5-prod-env.XXXXXX); cp -p .env "$old_env"
+cleanup(){ rm -f "$old_env"; }
+trap cleanup EXIT
+set_image(){ awk -v k="$key" -v v="$1" 'BEGIN{d=0} index($0,k"=")==1{print k"="v;d=1;next}{print}END{if(!d)print k"="v}' "$old_env" > .env.new; chown root:root .env.new; chmod 600 .env.new; mv -f .env.new .env; }
+refresh_proxy(){
+  [[ $component == fe ]] || return 0
+  systemctl restart d5-production-proxy.service
+  for _ in {1..20}; do
+    systemctl is-active --quiet d5-production-proxy.service && curl -fsS --max-time 8 https://quanlydoanhtraid5.duckdns.org/ >/dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+healthy(){
+  if [[ $component == fe ]]; then
+    state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' d5-barracks-frontend-1)
+    [[ $state == healthy ]] && systemctl is-active --quiet d5-production-proxy.service && curl -fsS --max-time 8 https://quanlydoanhtraid5.duckdns.org/ >/dev/null
+  else
+    state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' d5-barracks-backend-1)
+    [[ $state == healthy ]] && docker exec d5-barracks-backend-1 node -e "fetch('http://127.0.0.1:5000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  fi
+}
+rollback(){
+  echo 'Rolling back application image only; database is untouched' >&2
+  set_image "$old_image"
+  BE_IMAGE=$(grep -m1 '^BE_IMAGE=' .env|cut -d= -f2-) FE_IMAGE=$(grep -m1 '^FE_IMAGE=' .env|cut -d= -f2-) docker compose --env-file .env -f compose.prod.yaml up -d --no-deps --force-recreate "$svc" || true
+  refresh_proxy || true
+  for _ in {1..30}; do healthy && break; sleep 2; done
+}
+set_image "$ref"
+if ! docker compose --env-file .env -f compose.prod.yaml config --quiet; then set_image "$old_image"; exit 8; fi
+if ! BE_IMAGE=$(grep -m1 '^BE_IMAGE=' .env|cut -d= -f2-) FE_IMAGE=$(grep -m1 '^FE_IMAGE=' .env|cut -d= -f2-) docker compose --env-file .env -f compose.prod.yaml pull "$svc"; then set_image "$old_image"; exit 9; fi
+if BE_IMAGE=$(grep -m1 '^BE_IMAGE=' .env|cut -d= -f2-) FE_IMAGE=$(grep -m1 '^FE_IMAGE=' .env|cut -d= -f2-) docker compose --env-file .env -f compose.prod.yaml up -d --no-deps --force-recreate "$svc"; then
+  refresh_proxy || true
+  for _ in {1..30}; do if healthy; then [[ $(docker inspect -f '{{.Id}} {{.Image}} {{range .Mounts}}{{.Name}}:{{.Destination}} {{end}}' d5-barracks-db-1) == "$db_before" ]] && exit 0; break; fi; sleep 2; done
+fi
+rollback
+exit 1
