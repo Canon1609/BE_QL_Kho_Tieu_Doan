@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ $EUID -eq 0 && $# -eq 2 && $1 =~ ^(fe|be)$ ]] || exit 2
+case "$1" in
+ fe) exec /usr/local/sbin/d5-staging-deploy-gate fe "$2" ;;
+ be) exec /usr/local/sbin/d5-staging-deploy-gate be "$2" ;;
+esac

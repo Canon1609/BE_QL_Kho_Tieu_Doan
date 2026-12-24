@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+out=/var/backups/d5; install -d -o root -g root -m 0700 "$out"
+container=d5-barracks-staging-db-1
+project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$container" 2>/dev/null || true)
+[[ "$project" == d5-barracks-staging ]] || { echo 'staging DB identity not verified' >&2; exit 1; }
+stamp=$(date -u +%Y%m%dT%H%M%SZ); tmp=$(mktemp "$out/.staging.XXXXXX.sql.gz")
+trap 'rm -f "$tmp" "$tmp.sha256"' EXIT
+docker exec "$container" sh -ec 'exec mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers "$MYSQL_DATABASE"' | gzip -9 >"$tmp"
+test -s "$tmp"; gzip -t "$tmp"; sha256sum "$tmp" >"$tmp.sha256"
+final="$out/staging-$stamp.sql.gz"; mv "$tmp" "$final"; mv "$tmp.sha256" "$final.sha256"; trap - EXIT
+find "$out" -maxdepth 1 -type f -name 'staging-*.sql.gz' -mtime +365 -delete
+find "$out" -maxdepth 1 -type f -name 'staging-*.sql.gz.sha256' -mtime +365 -delete
+echo "Verified staging backup created: ${final##*/}"
