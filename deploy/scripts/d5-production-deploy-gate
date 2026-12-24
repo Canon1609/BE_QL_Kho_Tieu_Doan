@@ -12,7 +12,10 @@ root=/opt/d5-barracks/deploy
 [[ -f $root/compose.prod.yaml && -f $root/.env ]] || { echo 'production not provisioned' >&2; exit 4; }
 [[ $(docker volume inspect -f '{{.Name}}' d5-barracks-mysql-data 2>/dev/null || true) == d5-barracks-mysql-data ]] || { echo 'required production volume absent' >&2; exit 5; }
 exec 9>/run/lock/d5-barracks-production-deploy.lock
-flock -n 9 || exit 6
+# The gate runs as root via sudo, but the lock is shared with the restricted deploy user.
+chown root:d5deploy /run/lock/d5-barracks-production-deploy.lock
+chmod 0660 /run/lock/d5-barracks-production-deploy.lock
+flock -n 9 || { echo 'another production deploy is active' >&2; exit 6; }
 export COMPOSE_PROJECT_NAME=d5-barracks
 cd "$root"
 db_before=$(docker inspect -f '{{.Id}} {{.Image}} {{range .Mounts}}{{.Name}}:{{.Destination}} {{end}}' d5-barracks-db-1)
