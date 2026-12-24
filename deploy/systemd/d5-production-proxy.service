@@ -1,0 +1,10 @@
+[Unit]
+Description=Loopback-only stable proxy to D5 production frontend container
+After=docker.service
+Requires=docker.service
+[Service]
+ExecStart=/usr/local/sbin/d5-production-proxy-start
+Restart=always
+RestartSec=1
+[Install]
+WantedBy=multi-user.target

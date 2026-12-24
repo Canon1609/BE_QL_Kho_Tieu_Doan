@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+network_id=$(docker network inspect -f '{{.Id}}' d5-barracks_internal)
+[[ -n $network_id ]] || exit 1
+format="{{range .NetworkSettings.Networks}}{{if eq .NetworkID \"$network_id\"}}{{.IPAddress}}{{end}}{{end}}"
+for _ in {1..60}; do
+  ip=$(docker inspect -f "$format" d5-barracks-frontend-1 2>/dev/null || true)
+  if [[ $ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    exec /usr/bin/socat TCP-LISTEN:18082,bind=127.0.0.1,reuseaddr,fork "TCP:${ip}:8080"
+  fi
+  sleep 1
+done
+exit 1
